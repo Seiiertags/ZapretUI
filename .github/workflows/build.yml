@@ -1,0 +1,37 @@
+name: Build Zapret UI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Build with built-in .NET Framework 4.8 csc.exe
+        shell: cmd
+        run: call build.cmd
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Path "bin\ZapretUI.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ZapretUI.exe" | Set-Content -Path "bin\SHA256SUMS.txt" -Encoding ASCII
+          Write-Host "ZapretUI.exe SHA-256: $hash"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZapretUI-win-x64
+          path: |
+            bin\ZapretUI.exe
+            bin\SHA256SUMS.txt
