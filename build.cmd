@@ -15,6 +15,7 @@ if not exist "%OUTDIR%" mkdir "%OUTDIR%"
 "%CSC%" /nologo /target:winexe /platform:x64 /optimize+ /debug- /warn:3 ^
     /out:"%OUT%" ^
     /win32manifest:"%ROOT%app.manifest" ^
+    /win32icon:"%ROOT%app.ico" ^
     /r:System.dll ^
     /r:System.Core.dll ^
     /r:System.Drawing.dll ^

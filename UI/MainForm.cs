@@ -34,6 +34,8 @@ namespace ZapretUI.UI
         private Icon _appIcon;
         private Timer _animTimer;
         private Timer _uptimeTimer;
+        private System.Diagnostics.Stopwatch _animClock;
+        private double _lastAnimSec;
         private bool _forceExit;
         private bool _logDirty;
         private bool _stateDirty;
@@ -59,7 +61,9 @@ namespace ZapretUI.UI
             MinimumSize = new Size(Theme.S(880), Theme.S(560));
             DoubleBuffered = true;
 
-            _appIcon = CreateStatusIcon(Theme.Accent, false);
+            try { _appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch { _appIcon = null; }
+            if (_appIcon == null) _appIcon = CreateStatusIcon(Theme.Accent, false);
             Icon = _appIcon;
 
             BuildShell();
@@ -193,6 +197,7 @@ namespace ZapretUI.UI
             _homeView.NavigateToProfiles += delegate { SwitchTab(1); };
             _homeView.NavigateToSettings += delegate { SwitchTab(2); };
             _homeView.RequestElevate += RequestElevate;
+            _homeView.RequestAnimationTick += EnsureAnimTimerRunning;
             _homeView.RequestImportZip += delegate
             {
                 string found = ZapretEngine.FindZapretArchiveInDownloads();
@@ -253,7 +258,12 @@ namespace ZapretUI.UI
             _diagView.Visible = (idx == 3);
             _logsView.Visible = (idx == 4);
 
-            if (idx == 1) _profilesView.RefreshData();
+            if (idx == 0)
+            {
+                _homeView.RefreshState();
+                EnsureAnimTimerRunning();
+            }
+            else if (idx == 1) _profilesView.RefreshData();
             else if (idx == 2) _settingsView.LoadValues();
             else if (idx == 3) _diagView.RunChecks();
             else if (idx == 4) _logsView.RefreshLog();
@@ -289,13 +299,23 @@ namespace ZapretUI.UI
 
         private void SetupTimers()
         {
-            // Runs ONLY during active scanning/connecting animation (zero idle CPU!)
+            // Runs at ~60 FPS ONLY while spinner/hover/progress animations are active (0% idle CPU!)
+            _animClock = new System.Diagnostics.Stopwatch();
             _animTimer = new Timer();
-            _animTimer.Interval = 60;
+            _animTimer.Interval = 15;
             _animTimer.Tick += delegate
             {
-                if (_selector.IsBusy && Visible) _homeView.StepAnimation();
-                else _animTimer.Stop();
+                if (Visible && _activeTab == 0 && (_selector.IsBusy || _homeView.NeedsAnimation))
+                {
+                    double now = _animClock.Elapsed.TotalSeconds;
+                    float dt = (float)(now - _lastAnimSec);
+                    _lastAnimSec = now;
+                    _homeView.StepAnimation(dt);
+                }
+                else
+                {
+                    _animTimer.Stop();
+                }
             };
 
             // Runs at 1 Hz only while connected & visible
@@ -307,6 +327,18 @@ namespace ZapretUI.UI
                 if ((DateTime.UtcNow - _lastMemUpdate).TotalSeconds >= 5) UpdateFooterStatus();
                 if (!_engine.IsRunning && !_selector.IsBusy) _uptimeTimer.Stop();
             };
+        }
+
+        private void EnsureAnimTimerRunning()
+        {
+            if (IsDisposed || !Visible || _activeTab != 0) return;
+            if (!_selector.IsBusy && !_homeView.NeedsAnimation) return;
+            if (!_animTimer.Enabled)
+            {
+                _animClock.Restart();
+                _lastAnimSec = 0;
+                _animTimer.Start();
+            }
         }
 
         private void ScheduleUiFlush()
@@ -331,7 +363,7 @@ namespace ZapretUI.UI
                 if (_activeTab == 1) _profilesView.RefreshData();
                 UpdateTrayVisual();
                 UpdateFooterStatus();
-                if (_selector.IsBusy && Visible) _animTimer.Start();
+                EnsureAnimTimerRunning();
                 if (_engine.IsRunning && Visible) _uptimeTimer.Start();
             }
             if (_logDirty)
@@ -454,7 +486,7 @@ namespace ZapretUI.UI
             WindowState = FormWindowState.Normal;
             Activate();
             if (_engine.IsRunning) _uptimeTimer.Start();
-            if (_selector.IsBusy) _animTimer.Start();
+            EnsureAnimTimerRunning();
         }
 
         private void HideToTray()

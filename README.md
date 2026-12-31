@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/Seiiertags/ZapretUI/actions/workflows/build.yml"><img src="https://github.com/Seiiertags/ZapretUI/actions/workflows/build.yml/badge.svg" alt="Build Status" /></a>
   <img src="https://img.shields.io/badge/C%23-Native%20.NET%204.8-3B82F6?style=flat-square" alt="Pure C#" />
-  <img src="https://img.shields.io/badge/%D0%A0%D0%B0%D0%B7%D0%BC%D0%B5%D1%80-130%20%D0%9A%D0%91-10B981?style=flat-square" alt="130 KB" />
+  <img src="https://img.shields.io/badge/%D0%A0%D0%B0%D0%B7%D0%BC%D0%B5%D1%80-168%20%D0%9A%D0%91-10B981?style=flat-square" alt="168 KB" />
   <img src="https://img.shields.io/badge/%D0%A2%D0%B5%D0%BB%D0%B5%D0%BC%D0%B5%D1%82%D1%80%D0%B8%D1%8F-0%25-22C55E?style=flat-square" alt="Zero telemetry" />
   <img src="https://img.shields.io/badge/Zapret-2.0.0%20%26%201.x-F59E0B?style=flat-square" alt="Zapret 2.0 & 1.x" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-94A3B8?style=flat-square" alt="MIT License" /></a>
@@ -29,7 +29,7 @@
 - **Поддержка Zapret 2.0.0 и v1.x** — прямой разбор `.bat`-файлов на C# без окон `cmd.exe` и PowerShell-обёрток. Поддерживаются `Game Filter` (TCP/UDP диапазоны), `IPSet` (`none` / `loaded` / `any`) и `YouTube WS`.
 - **Безопасный импорт из ZIP** — находит скачанный с GitHub архив `zapret-discord-youtube-*.zip` в «Загрузках» и аккуратно распаковывает его (с защитой от Zip-Slip и сохранением ваших списков `*-user.txt`).
 - **Нативная проверка сети без `curl.exe`** — параллельные свежие `TcpClient` + `SslStream` (TLS 1.2 / 1.3) + `HEAD` + ICMP `Ping` по целям из `utils/targets.txt`.
-- **Максимальная оптимизация** — один `.exe` на **130 КБ**, ~**38 МБ WS / 24 МБ Private** в простое, **0%** нагрузки на таймеры при скрытии в трей, кольцевой журнал (до 500 строк).
+- **Максимальная оптимизация** — один `.exe` на **168 КБ** (включая многоразмерную иконку `16–256 px`), ~**38 МБ WS / 24 МБ Private** в простое, плавные анимации на **60 FPS** только во время действия (**0%** нагрузки в простое и трее), кольцевой журнал (до 500 строк).
 
 ---
 
@@ -43,7 +43,7 @@
 | **Качает ли скрытые `.exe` / `.dll` / `.sys`?** | **Нет.** Вы сами указываете папку Zapret или локальный ZIP-архив, скачанный с официального GitHub [`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube). |
 | **Зачем тогда ходит в интернет?** | Только для проверки доступности сайтов из `utils/targets.txt` (Discord, YouTube, Google, Cloudflare, DNS `1.1.1.1` / `8.8.8.8`) обычным `HEAD`-запросом и `Ping` — без кук, паролей и токенов. |
 | **Есть ли сторонние библиотеки / обфускация?** | **Нет.** 0 NuGet-пакетов, 0 Electron/WebView2, 0 упаковщиков. Только стандартный `.NET Framework 4.8`, встроенный в Windows. |
-| **Зачем просит права администратора?** | Манифест программы — `asInvoker` (просмотр, настройки и импорт работают и без прав). Права нужны исключительно самому `winws2.exe` / драйверу `WinDivert64.sys` для запуска фильтрации пакетов. |
+| **Зачем просит права администратора?** | Манифест программы — `requireAdministrator`: права запрашиваются сразу при запуске, потому что они необходимы драйверу `WinDivert64.sys` и `winws2.exe` для фильтрации пакетов. |
 | **Можно ли проверить и собрать самому?** | **Да.** Весь код — **17 читаемых `.cs`-файлов**, а сборка через `build.cmd` занимает ~1 секунду встроенным `csc.exe`. Плюс релиз собирается публично в [GitHub Actions](.github/workflows/build.yml) с контрольной суммой `SHA-256`. |
 
 Подробная политика безопасности и разбор ложных срабатываний антивирусов — в [SECURITY.md](SECURITY.md).
@@ -105,7 +105,7 @@
 build.cmd
 ```
 
-Скрипт вызывает встроенный `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` и собирает `bin\ZapretUI.exe` (~130 КБ).
+Скрипт вызывает встроенный `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` и собирает `bin\ZapretUI.exe` (~168 КБ, со встроенной иконкой `app.ico`).
 При желании проект также открывается через `ZapretUI.csproj`.
 
 ---

@@ -44,11 +44,13 @@ namespace ZapretUI.UI.Views
         private bool _suppressCombo;
         private bool _suppressToggle;
         private bool _showBanner;
+        private bool _lastBannerState;
 
         public event Action NavigateToSettings;
         public event Action NavigateToProfiles;
         public event Action RequestElevate;
         public event Action RequestImportZip;
+        public event Action RequestAnimationTick;
 
         public HomeView(AppSettings settings, ZapretEngine engine, AutoSelector selector)
         {
@@ -110,6 +112,11 @@ namespace ZapretUI.UI.Views
 
             _powerBtn = new PowerRingButton();
             _powerBtn.Click += OnPowerClick;
+            _powerBtn.InteractionAnimationNeeded += delegate
+            {
+                Action h = RequestAnimationTick;
+                if (h != null) h();
+            };
             _heroCard.Controls.Add(_powerBtn);
 
             _lblModeBadge = new Label();
@@ -489,47 +496,51 @@ namespace ZapretUI.UI.Views
             // Hero status
             ConnectionPhase ph = _selector.Phase;
             bool running = _engine.IsRunning;
-            _powerBtn.IsSpinning = _selector.IsBusy;
+
+            Color ringColor;
+            Color glowColor;
+            string subCaption;
 
             switch (ph)
             {
                 case ConnectionPhase.Connected:
-                    _powerBtn.RingColor = Theme.EmeraldBright;
-                    _powerBtn.GlowColor = Theme.Emerald;
-                    _powerBtn.SubCaption = "Подключено";
+                    ringColor = Theme.EmeraldBright;
+                    glowColor = Theme.Emerald;
+                    subCaption = "Подключено";
                     _lblStateTitle.Text = "Защита активна";
                     _lblStateTitle.ForeColor = Theme.EmeraldBright;
                     break;
                 case ConnectionPhase.Connecting:
                 case ConnectionPhase.Scanning:
-                    _powerBtn.RingColor = Theme.Amber;
-                    _powerBtn.GlowColor = Theme.Amber;
-                    _powerBtn.SubCaption = "Отмена";
+                    ringColor = Theme.Amber;
+                    glowColor = Theme.Amber;
+                    subCaption = "Отмена";
                     _lblStateTitle.Text = ph == ConnectionPhase.Scanning ? "Автоподбор..." : "Подключение...";
                     _lblStateTitle.ForeColor = Theme.Amber;
                     break;
                 case ConnectionPhase.Warning:
-                    _powerBtn.RingColor = Theme.Amber;
-                    _powerBtn.GlowColor = Theme.Amber;
-                    _powerBtn.SubCaption = running ? "Нестабильно" : "Подключить";
+                    ringColor = Theme.Amber;
+                    glowColor = Theme.Amber;
+                    subCaption = running ? "Нестабильно" : "Подключить";
                     _lblStateTitle.Text = "Внимание";
                     _lblStateTitle.ForeColor = Theme.Amber;
                     break;
                 case ConnectionPhase.Error:
-                    _powerBtn.RingColor = Theme.Crimson;
-                    _powerBtn.GlowColor = Theme.Crimson;
-                    _powerBtn.SubCaption = "Повторить";
+                    ringColor = Theme.Crimson;
+                    glowColor = Theme.Crimson;
+                    subCaption = "Повторить";
                     _lblStateTitle.Text = "Ошибка запуска";
                     _lblStateTitle.ForeColor = Theme.Crimson;
                     break;
                 default:
-                    _powerBtn.RingColor = Theme.TextSecondary;
-                    _powerBtn.GlowColor = Theme.Accent;
-                    _powerBtn.SubCaption = "Подключить";
+                    ringColor = Theme.TextSecondary;
+                    glowColor = Theme.Accent;
+                    subCaption = "Подключить";
                     _lblStateTitle.Text = "Отключено";
                     _lblStateTitle.ForeColor = Theme.TextPrimary;
                     break;
             }
+            _powerBtn.SetVisualState(ringColor, glowColor, subCaption, _selector.IsBusy);
 
             _lblStateSub.Text = (ph == ConnectionPhase.Disconnected && _selector.StatusMessage == "Отключено")
                 ? "Нажмите кнопку питания, чтобы автоматически подобрать рабочий профиль"
@@ -612,12 +623,28 @@ namespace ZapretUI.UI.Views
 
             UpdateUptimeLabel();
             UpdateServiceTiles(res);
-            LayoutView();
+            // Only re-layout when banner presence changes (eliminates stutter/flicker on every scan tick)
+            if (_showBanner != _lastBannerState)
+            {
+                _lastBannerState = _showBanner;
+                LayoutView();
+            }
+            if (NeedsAnimation)
+            {
+                Action h = RequestAnimationTick;
+                if (h != null) h();
+            }
         }
 
-        public void StepAnimation()
+        public bool NeedsAnimation
         {
-            if (_selector.IsBusy) _powerBtn.StepSpinner();
+            get { return _powerBtn.NeedsAnimation || _scanBar.NeedsAnimation; }
+        }
+
+        public void StepAnimation(float dt)
+        {
+            if (_powerBtn.NeedsAnimation) _powerBtn.StepAnimation(dt);
+            if (_scanBar.NeedsAnimation) _scanBar.StepAnimation(dt);
         }
 
         public void UpdateUptimeLabel()

@@ -208,6 +208,11 @@ namespace ZapretUI.UI
     {
         private bool _checked;
         private bool _hover;
+        private float _pos;
+        private float _targetPos;
+        private Timer _slideTimer;
+        private System.Diagnostics.Stopwatch _sw;
+        private double _lastSec;
         public event EventHandler CheckedChanged;
 
         public bool Checked
@@ -218,7 +223,8 @@ namespace ZapretUI.UI
                 if (_checked != value)
                 {
                     _checked = value;
-                    Invalidate();
+                    _targetPos = _checked ? 1f : 0f;
+                    StartSlide();
                     EventHandler h = CheckedChanged;
                     if (h != null) h(this, EventArgs.Empty);
                 }
@@ -230,8 +236,52 @@ namespace ZapretUI.UI
             Cursor = Cursors.Hand;
             Size = new Size(Theme.S(42), Theme.S(23));
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent;
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.BgCard;
+
+            _sw = new System.Diagnostics.Stopwatch();
+            _slideTimer = new Timer();
+            _slideTimer.Interval = 15;
+            _slideTimer.Tick += OnSlideTick;
+        }
+
+        private void StartSlide()
+        {
+            if (!IsHandleCreated || !Visible)
+            {
+                _pos = _targetPos;
+                Invalidate();
+                return;
+            }
+            _sw.Restart();
+            _lastSec = 0;
+            _slideTimer.Start();
+        }
+
+        private void OnSlideTick(object sender, EventArgs e)
+        {
+            double now = _sw.Elapsed.TotalSeconds;
+            float dt = (float)Math.Min(0.05, Math.Max(0.001, now - _lastSec));
+            _lastSec = now;
+
+            float speed = 9.0f; // smooth ~160ms glide
+            float diff = _targetPos - _pos;
+            if (Math.Abs(diff) < 0.01f)
+            {
+                _pos = _targetPos;
+                _slideTimer.Stop();
+            }
+            else
+            {
+                _pos += diff * Math.Min(1f, dt * speed * 1.4f);
+            }
+            Invalidate();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            _pos = _targetPos = _checked ? 1f : 0f;
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -242,24 +292,49 @@ namespace ZapretUI.UI
             base.OnClick(e);
         }
 
+        private static Color LerpColor(Color a, Color b, float t)
+        {
+            t = Math.Max(0f, Math.Min(1f, t));
+            return Color.FromArgb(
+                (int)(a.A + (b.A - a.A) * t),
+                (int)(a.R + (b.R - a.R) * t),
+                (int)(a.G + (b.G - a.G) * t),
+                (int)(a.B + (b.B - a.B) * t));
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.SetupGraphics(e.Graphics);
+            e.Graphics.Clear(Parent is RoundedCard ? ((RoundedCard)Parent).FillColor : Theme.BgCard);
             var track = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
             float r = track.Height * 0.5f;
 
-            Color bg = _checked ? (_hover ? Theme.EmeraldBright : Theme.Emerald)
-                                : (_hover ? Color.FromArgb(49, 60, 78) : Color.FromArgb(37, 45, 60));
+            Color offBg = _hover ? Color.FromArgb(49, 60, 78) : Color.FromArgb(37, 45, 60);
+            Color onBg = _hover ? Theme.EmeraldBright : Theme.Emerald;
+            Color bg = LerpColor(offBg, onBg, _pos);
+            Color border = LerpColor(Theme.BorderStrong, Theme.EmeraldBright, _pos);
+
             Theme.FillRoundRect(e.Graphics, bg, track, r);
-            Theme.DrawRoundRect(e.Graphics, _checked ? Theme.EmeraldBright : Theme.BorderStrong, 1f, track, r);
+            Theme.DrawRoundRect(e.Graphics, border, 1f, track, r);
 
             float pad = Theme.S(3);
             float d = track.Height - pad * 2f;
-            float knobX = _checked ? (track.Right - pad - d) : (track.X + pad);
+            float knobX = track.X + pad + (track.Width - pad * 2f - d) * _pos;
             using (var kb = new SolidBrush(Color.White))
             {
                 e.Graphics.FillEllipse(kb, knobX, track.Y + pad, d, d);
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _slideTimer != null)
+            {
+                _slideTimer.Stop();
+                _slideTimer.Dispose();
+                _slideTimer = null;
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -268,10 +343,44 @@ namespace ZapretUI.UI
         public Color RingColor;
         public Color GlowColor;
         public string SubCaption;
-        public bool IsSpinning;
+        private bool _isSpinning;
         private float _angle;
+        private float _spinTime;
+        private float _pulseTime;
         private bool _hover;
         private bool _press;
+        private float _hoverMix;
+        private float _pressMix;
+
+        public bool IsSpinning
+        {
+            get { return _isSpinning; }
+            set
+            {
+                if (_isSpinning != value)
+                {
+                    _isSpinning = value;
+                    if (!value)
+                    {
+                        _spinTime = 0f;
+                    }
+                    Invalidate();
+                }
+            }
+        }
+
+        public bool NeedsAnimation
+        {
+            get
+            {
+                if (_isSpinning) return true;
+                float targetHover = _hover ? 1f : 0f;
+                float targetPress = _press ? 1f : 0f;
+                if (Math.Abs(_hoverMix - targetHover) > 0.01f) return true;
+                if (Math.Abs(_pressMix - targetPress) > 0.01f) return true;
+                return false;
+            }
+        }
 
         public PowerRingButton()
         {
@@ -280,67 +389,123 @@ namespace ZapretUI.UI
             SubCaption = "Подключить";
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
-                     ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent;
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.BgCard;
         }
 
-        public void StepSpinner()
+        public void SetVisualState(Color ringColor, Color glowColor, string subCaption, bool isSpinning)
         {
-            _angle = (_angle + 18f) % 360f;
+            bool changed = (RingColor != ringColor) ||
+                           (GlowColor != glowColor) ||
+                           (SubCaption != subCaption) ||
+                           (_isSpinning != isSpinning);
+            RingColor = ringColor;
+            GlowColor = glowColor;
+            SubCaption = subCaption;
+            _isSpinning = isSpinning;
+            if (!isSpinning) _spinTime = 0f;
+            if (changed) Invalidate();
+        }
+
+        public void StepAnimation(float dt)
+        {
+            if (dt <= 0f) return;
+            if (dt > 0.05f) dt = 0.05f;
+
+            _pulseTime += dt;
+            if (_isSpinning)
+            {
+                _spinTime += dt;
+                // Smooth constant angular velocity (285 deg/sec) with gentle sinusoidal sweep
+                _angle = (_angle + dt * 285f) % 360f;
+            }
+
+            float hoverTarget = _hover ? 1f : 0f;
+            float pressTarget = _press ? 1f : 0f;
+            _hoverMix += (hoverTarget - _hoverMix) * Math.Min(1f, dt * 14f);
+            _pressMix += (pressTarget - _pressMix) * Math.Min(1f, dt * 20f);
+            if (Math.Abs(_hoverMix - hoverTarget) <= 0.005f) _hoverMix = hoverTarget;
+            if (Math.Abs(_pressMix - pressTarget) <= 0.005f) _pressMix = pressTarget;
+
             Invalidate();
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; _press = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _press = true; Invalidate(); } base.OnMouseDown(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { _press = false; Invalidate(); base.OnMouseUp(e); }
+        public event EventHandler InteractionAnimationNeeded;
+
+        private void RaiseAnimNeeded()
+        {
+            EventHandler h = InteractionAnimationNeeded;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; RaiseAnimNeeded(); Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _press = false; RaiseAnimNeeded(); Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _press = true; RaiseAnimNeeded(); Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _press = false; RaiseAnimNeeded(); Invalidate(); base.OnMouseUp(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.SetupGraphics(e.Graphics);
-            float size = Math.Min(Width, Height) - Theme.S(6);
+            // Opaque clear using card fill eliminates GDI+ ghosting and parent-redraw flicker at 60 FPS
+            Color bg = Parent is RoundedCard ? ((RoundedCard)Parent).FillColor : Theme.BgCard;
+            e.Graphics.Clear(bg);
+
+            float size = Math.Min(Width, Height) - Theme.S(8);
             float x = (Width - size) * 0.5f;
             float y = (Height - size) * 0.5f;
 
-            // Soft outer halo rings
-            using (var p1 = new SolidBrush(Color.FromArgb(_hover ? 40 : 22, GlowColor)))
+            // Smooth breathing outer halo
+            float pulse = _isSpinning ? (float)(0.5 + 0.5 * Math.Sin(_spinTime * 4.2)) : 0f;
+            int haloAlpha = (int)(18 + _hoverMix * 24 + pulse * 26);
+            float haloExpand = pulse * Theme.S(3) + _hoverMix * Theme.S(2);
+            using (var haloBrush = new SolidBrush(Color.FromArgb(Math.Min(75, haloAlpha), GlowColor)))
             {
-                e.Graphics.FillEllipse(p1, x, y, size, size);
+                e.Graphics.FillEllipse(haloBrush, x - haloExpand * 0.5f, y - haloExpand * 0.5f, size + haloExpand, size + haloExpand);
             }
 
-            float innerPad = Theme.S(11);
+            float pressInset = _pressMix * Theme.S(2);
+            float innerPad = Theme.S(11) + pressInset;
             var ringRect = new RectangleF(x + innerPad, y + innerPad, size - innerPad * 2, size - innerPad * 2);
 
-            Color coreFill = _press ? Theme.BgInput : (_hover ? Theme.BgCardHover : Theme.BgCardAlt);
+            Color coreIdle = Theme.BgCardAlt;
+            Color coreHover = Theme.BgCardHover;
+            Color coreFill = Color.FromArgb(
+                (int)(coreIdle.R + (coreHover.R - coreIdle.R) * _hoverMix),
+                (int)(coreIdle.G + (coreHover.G - coreIdle.G) * _hoverMix),
+                (int)(coreIdle.B + (coreHover.B - coreIdle.B) * _hoverMix));
+            if (_pressMix > 0.2f) coreFill = ControlPaint.Dark(coreFill, 0.08f * _pressMix);
+
             using (var cb = new SolidBrush(coreFill))
             {
                 e.Graphics.FillEllipse(cb, ringRect);
             }
 
-            using (var borderPen = new Pen(Color.FromArgb(90, RingColor), Theme.S(2)))
+            int baseRingAlpha = _isSpinning ? 65 : (int)(90 + _hoverMix * 165);
+            float baseRingWidth = Theme.S(2) + _hoverMix * 0.5f;
+            using (var borderPen = new Pen(Color.FromArgb(Math.Min(255, baseRingAlpha), RingColor), baseRingWidth))
             {
                 e.Graphics.DrawEllipse(borderPen, ringRect);
             }
 
-            if (IsSpinning)
+            if (_isSpinning)
             {
-                using (var arcPen = new Pen(RingColor, Math.Max(3f, Theme.S(3))))
+                float sweep = 88f + (float)Math.Sin(_spinTime * 3.1) * 44f;
+                float stroke = Math.Max(3f, Theme.S(3));
+                using (var trailPen = new Pen(Color.FromArgb(90, RingColor), stroke))
+                {
+                    trailPen.StartCap = LineCap.Round;
+                    trailPen.EndCap = LineCap.Round;
+                    e.Graphics.DrawArc(trailPen, ringRect, (_angle + 180f) % 360f, Math.Max(30f, sweep * 0.5f));
+                }
+                using (var arcPen = new Pen(RingColor, stroke))
                 {
                     arcPen.StartCap = LineCap.Round;
                     arcPen.EndCap = LineCap.Round;
-                    e.Graphics.DrawArc(arcPen, ringRect, _angle, 95f);
-                }
-            }
-            else if (_hover)
-            {
-                using (var glowPen = new Pen(RingColor, Math.Max(2f, Theme.S(2))))
-                {
-                    e.Graphics.DrawEllipse(glowPen, ringRect);
+                    e.Graphics.DrawArc(arcPen, ringRect, _angle, sweep);
                 }
             }
 
-            float iconSize = Theme.S(34);
+            float iconSize = Theme.S(34) - pressInset * 0.8f;
             var iconRect = new RectangleF((Width - iconSize) * 0.5f, (Height - iconSize) * 0.5f - Theme.S(8), iconSize, iconSize);
             Theme.DrawIcon(e.Graphics, UiIcon.Power, iconRect, RingColor, Math.Max(2.6f, 2.8f * Theme.DpiScale));
 
@@ -402,6 +567,7 @@ namespace ZapretUI.UI
     public class FlatProgressBar : Control
     {
         private int _value;
+        private float _displayValue;
         public Color BarColor;
 
         public int Value
@@ -410,8 +576,34 @@ namespace ZapretUI.UI
             set
             {
                 int v = Math.Max(0, Math.Min(100, value));
-                if (_value != v) { _value = v; Invalidate(); }
+                if (_value != v)
+                {
+                    if (v < _value || !Visible) _displayValue = v;
+                    _value = v;
+                    Invalidate();
+                }
             }
+        }
+
+        public bool NeedsAnimation
+        {
+            get { return Visible && Math.Abs(_displayValue - _value) > 0.25f; }
+        }
+
+        public void StepAnimation(float dt)
+        {
+            if (dt <= 0f) return;
+            if (dt > 0.05f) dt = 0.05f;
+            float diff = _value - _displayValue;
+            if (Math.Abs(diff) <= 0.25f)
+            {
+                _displayValue = _value;
+            }
+            else
+            {
+                _displayValue += diff * Math.Min(1f, dt * 8.5f);
+            }
+            Invalidate();
         }
 
         public FlatProgressBar()
@@ -424,12 +616,13 @@ namespace ZapretUI.UI
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.SetupGraphics(e.Graphics);
-            e.Graphics.Clear(Parent != null ? Parent.BackColor : Theme.BgCard);
+            Color bg = Parent is RoundedCard ? ((RoundedCard)Parent).FillColor : Theme.BgCard;
+            e.Graphics.Clear(bg);
             float r = Height * 0.5f;
             Theme.FillRoundRect(e.Graphics, Color.FromArgb(30, 37, 50), new RectangleF(0, 0, Width, Height), r);
-            if (_value > 0)
+            if (_displayValue > 0.2f)
             {
-                float w = Math.Max(Height, Width * (_value / 100f));
+                float w = Math.Max(Height, Width * (_displayValue / 100f));
                 Theme.FillRoundRect(e.Graphics, BarColor, new RectangleF(0, 0, w, Height), r);
             }
         }
